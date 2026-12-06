@@ -1,126 +1,132 @@
-"""Tiny checkers engine (American rules), stdlib only.
-Board: 64-char str, row-major 8x8. '.' empty, r/R red, b/B black
-(man/king). Row0 top=black home, row7=red home. Black +1 row, red -1.
-Men move fwd, capture any diagonal; kings step 1 any diagonal.
-Capture forced; multi-jumps continue; kinging ends turn.
-API: initial_board(), legal_moves(b,p)->[((r,c),...)],
-apply_move(b,m), best_move(b,p,depth=6), move_str(m)->'5,0-4,1'/'5,0x3,2'
-CLI: python3 main.py (demo) | main.py BOARD64 PLAYER [DEPTH] |
-stdin lines: board then player [depth]. Prints move_str.
-"""
-D=[(-1,-1),(-1,1),(1,-1),(1,1)]
-def opp(p): return 'b' if p=='r' else 'r'
-def initial_board():
- b=['.']*64
- for r in range(8):
-  for c in range(8):
-   if (r+c)%2==1:
-    if r<3:b[r*8+c]='b'
-    elif r>4:b[r*8+c]='r'
- return ''.join(b)
-def _caps(b,r,c,pc,path):
- # all capture continuations from (r,c); b=list, pc=piece char
- out=[]
- for dr,dc in D:
-  mr,mc,lr,lc=r+dr,c+dc,r+2*dr,c+2*dc
-  if not(0<=lr<8 and 0<=lc<8):continue
-  mid=b[mr*8+mc]
-  if mid=='.' or mid.lower()==pc.lower():continue
-  if b[lr*8+lc]!='.':continue
-  nb=b[:];nb[r*8+c]='.';nb[mr*8+mc]='.'
-  np=pc
-  if pc=='r' and lr==0:np='R'
-  if pc=='b' and lr==7:np='B'
-  nb[lr*8+lc]=np
-  npth=path+((lr,lc),)
-  if np!=pc:out.append(npth)  # kinged: turn ends
-  else:
-   more=_caps(nb,lr,lc,np,npth)
-   out+=more if more else [npth]
- return out
-def legal_moves(b,p):
- b=list(b);caps=[];quiet=[]
- fwd=[(-1,-1),(-1,1)] if p=='r' else [(1,-1),(1,1)]
- for r in range(8):
-  for c in range(8):
-   pc=b[r*8+c]
-   if pc=='.' or pc.lower()!=p:continue
-   caps+=_caps(b,r,c,pc,((r,c),))
-   dirs=D if pc.isupper() else fwd
-   for dr,dc in dirs:
-    nr,nc=r+dr,c+dc
-    if 0<=nr<8 and 0<=nc<8 and b[nr*8+nc]=='.':quiet.append(((r,c),(nr,nc)))
- return caps if caps else quiet
-def apply_move(b,m):
- b=list(b);r,c=m[0];pc=b[r*8+c];b[r*8+c]='.'
- for nr,nc in m[1:]:
-  if abs(nr-r)==2:b[((r+nr)//2)*8+(c+nc)//2]='.'
-  r,c=nr,nc
- if pc=='r' and r==0:pc='R'
- if pc=='b' and r==7:pc='B'
- b[r*8+c]=pc
- return ''.join(b)
-def _eval(b,p):
+# Tiny checkers (MIT): negamax+TT, deterministic.
+import json,os,sys,urllib.request as U,urllib.error as E
+V=os.environ.get("MAKEFUN_ENV_URL") or sys.exit(1)
+ST=[];JU=[];MIR=[]
+for q in range(32):
+ r=q//4;f=(q%4)*2+r%2;s=[];j=[]
+ for dr,df in((1,-1),(1,1),(-1,-1),(-1,1)):
+  r1,f1=r+dr,f+df;s.append(r1*4+f1//2 if 0<=r1<8 and 0<=f1<8 else -1)
+  r2,f2=r+2*dr,f+2*df;j.append(r2*4+f2//2 if 0<=r2<8 and 0<=f2<8 else -1)
+ ST+=s,;JU+=j,;MIR+=(7-r)*4+f//2,
+D=lambda p:(0,1,2,3)if p.isupper()else(0,1)if p=="b"else(2,3)
+def cp(b,q,p,pth,out):
+ a=0
+ for d in D(p):
+  l=JU[q][d]
+  if l<0 or b[l]!=".":continue
+  m=ST[q][d];t=b[m]
+  if t=="." or t.lower()==p.lower():continue
+  a=1;b[m]=".";pth.append(l)
+  if(p=="b" and l>=28)or(p=="w" and l<4):out.append(tuple(pth))
+  else:cp(b,l,p,pth,out)
+  pth.pop();b[m]=t
+ if not a and len(pth)>1:out.append(tuple(pth))
+def mv(b,sd):
+ cs=[];qs=[]
+ for q in range(32):
+  p=b[q]
+  if p=="." or p.lower()!=sd:continue
+  b[q]=".";cp(b,q,p,[q],cs);b[q]=p
+  for d in D(p):
+   t=ST[q][d]
+   if t>=0 and b[t]==".":qs.append((q,t))
+ return cs if cs else qs
+def ap(b,m):
+ b=b[:];p=b[m[0]];b[m[0]]="."
+ for i in range(len(m)-1):
+  a,c=m[i],m[i+1]
+  if abs(c//4-a//4)==2:
+   mr=(a//4+c//4)//2;mf=((a%4)*2+(a//4)%2+(c%4)*2+(c//4)%2)//2;b[mr*4+mf//2]="."
+ p="B"if p=="b"and m[-1]>=28 else"W"if p=="w"and m[-1]<4 else p
+ b[m[-1]]=p;return b
+MP=bytes.fromhex("6c6a644f5b527376866d6f50946e805f8f7a75746c865b8b888b787b87878787")
+KP=bytes.fromhex("63616564666764665e6d6668636a6667694f50685e5f5b616847555e4a32214e")
+def ev(b,sd):
  s=0
- for i,ch in enumerate(b):
-  if ch=='.':continue
-  r,c=i//8,i%8;v=300 if ch.isupper() else 100
-  if not ch.isupper():v+=(7-r if ch=='r' else r)*4
-  if 2<=r<=5 and 2<=c<=5:v+=6
-  if (ch=='r' and r==7) or (ch=='b' and r==0):v+=4
-  s+=v if ch.lower()==p else -v
- return s
-def _search(b,p,root,d,a,beta):
- ms=legal_moves(b,p)
- if d==0 or not ms:
-  e=_eval(b,root)
-  return e-10000 if not ms and p==root else e+10000 if not ms else e
- if p==root:
-  best=-10**9
-  for m in ms:
-   best=max(best,_search(apply_move(b,m),opp(p),root,d-1,a,beta));a=max(a,best)
-   if a>=beta:break
-  return best
- best=10**9
+ for q,ch in enumerate(b):
+  if ch=="b":s+=MP[q]
+  elif ch=="B":s+=KP[q]+200
+  elif ch=="w":s-=MP[MIR[q]]
+  elif ch=="W":s-=KP[MIR[q]]+200
+ return s if sd=="b" else -s
+MATE=99999;INF=10**9;TT={};KILL={};ND=[0];BUD=15000
+class A(Exception):pass
+iscap=lambda m:abs(m[1]//4-m[0]//4)==2
+def order(ms,ply,ttm):
+ k1,k2=KILL.get(ply,(0,0))
+ def k(m):
+  s=(999999 if m==ttm else 0)+(5000+(len(m)-1)*100 if iscap(m) else 0)
+  return-(s+(900 if m==k1 else 800 if m==k2 else 0))
+ ms.sort(key=k)
+def qs(b,sd,ply,a,be):
+ ND[0]+=1
+ if ND[0]>BUD:raise A
+ ms=mv(b,sd)
+ if not ms:return-MATE+ply
+ if not iscap(ms[0])or ply>40:return ev(b,sd)
+ order(ms,ply,None);bs=-INF;o="bw"[sd=="b"]
  for m in ms:
-  best=min(best,_search(apply_move(b,m),opp(p),root,d-1,a,beta));beta=min(beta,best)
-  if a>=beta:break
- return best
-def best_move(b,p,depth=6):
- ms=legal_moves(b,p)
- if not ms:return None
- if len(ms)==1:return ms[0]
- best,bs=ms[0],-10**9
- for m in ms:
-  s=_search(apply_move(b,m),opp(p),p,depth-1,-10**9,10**9)
-  if s>bs:bs,best=s,m
- return best
-def move_str(m):
- if not m:return 'none'
- sep='x' if abs(m[1][0]-m[0][0])==2 else '-'
- return sep.join(f'{r},{c}' for r,c in m)
-def _show(b):
- for r in range(8):print(' '.join(b[r*8:r*8+8]))
-if __name__=='__main__':
- import sys
- a=sys.argv[1:]
- if a:
-  print(move_str(best_move(a[0].strip(),a[1].strip().lower(),int(a[2]) if len(a)>2 else 6)))
- else:
-  data=sys.stdin.read().strip() if not sys.stdin.isatty() else ''
-  if data:
-   t=data.replace('/','\n').split()
-   bd=''.join(t[:-1]) if len(t)>1 else t[0]
-   pl=t[-1].lower() if len(t)>1 else 'r'
-   dep=int(t[-1]) if False else 6
-   # allow trailing depth token
-   if len(t)>=3 and t[-1].isdigit():dep=int(t[-1]);pl=t[-2].lower();bd=''.join(t[:-2])
-   print(move_str(best_move(bd,pl,dep)))
+  v=-qs(ap(b,m),o,ply+1,-be,-a)
+  if v>bs:bs=v
+  if bs>a:a=bs
+  if a>=be:break
+ return bs
+def sc(b,sd,d,ply,a,be):
+ ND[0]+=1
+ if ND[0]>BUD:raise A
+ if d<=0:return qs(b,sd,ply,a,be)
+ key="".join(b)+sd;a0=a;ttm=None;e=TT.get(key)
+ if e is not None:
+  ed,evv,fl,ttm=e
+  if ed>=d:
+   v=evv-(ply if evv>MATE-1000 else -ply if evv<-(MATE-1000)else 0)
+   if fl==0:return v
+   if fl==1:a=max(a,v)
+   else:be=min(be,v)
+   if a>=be:return v
+ ms=mv(b,sd)
+ if not ms:return-MATE+ply
+ order(ms,ply,ttm);o="bw"[sd=="b"];bs=-INF
+ for i,m in enumerate(ms):
+  if i==0:v=-sc(ap(b,m),o,d-1,ply+1,-be,-a)
   else:
-   bd=initial_board();pl='r'
-   print('tiny-checkers demo (depth 4, 6 plies)');_show(bd)
-   for i in range(6):
-    m=best_move(bd,pl,4)
-    if not m:print(pl,'has no moves');break
-    print(pl,move_str(m));bd=apply_move(bd,m);pl=opp(pl)
-   _show(bd);print('ok')
+   v=-sc(ap(b,m),o,d-1,ply+1,-a-1,-a)
+   if a<v<be:v=-sc(ap(b,m),o,d-1,ply+1,-be,-a)
+  if v>bs:bs,bm=v,m
+  if bs>a:a=bs
+  if a>=be:
+   if not iscap(m):
+    k1,k2=KILL.get(ply,(0,0))
+    if k1!=m:KILL[ply]=(m,k1)
+   break
+ fl=0 if a0<bs<be else 2 if bs<=a0 else 1
+ TT[key]=(d,bs+(ply if bs>MATE-1000 else -ply if bs<-(MATE-1000)else 0),fl,bm)
+ return bs
+sq=lambda n:(int(n[1])-1)*4+(ord(n[0])-97)//2
+def ch(pos,legal):
+ ps=pos.split();b=list(ps[0]);sd=ps[1]
+ if len(legal)==1:return legal[0]
+ TT.clear();KILL.clear();ND[0]=0;o="bw"[sd=="b"]
+ cand=[(t,tuple(sq(t[i:i+2])for i in range(0,len(t),2)))for t in legal]
+ best=legal[0];scores={}
+ try:
+  for depth in range(1,21):
+   cur={};a=-INF;cand.sort(key=lambda c:-scores.get(c[0],0))
+   for t,m in cand:
+    v=-sc(ap(b,m),o,depth-1,1,-INF,-a);cur[t]=v
+    if v>a:a,best=v,t
+   scores=cur
+   if ND[0]*3>BUD*2:break
+ except A:pass
+ return best
+H={"content-type":"application/json"}
+def post(p,body):
+ q=U.Request(V+p,data=json.dumps(body).encode(),headers=H)
+ try:
+  with U.urlopen(q)as r:return json.load(r)
+ except E.HTTPError as e:sys.exit(p)
+while True:
+ g=post("/game",{})
+ if g["status"]=="done":break
+ while g["status"]=="your_move":
+  g=post("/move",{"game":g["game"],"move":ch(g["position"],g["legal_moves"])})
