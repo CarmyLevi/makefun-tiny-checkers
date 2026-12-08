@@ -1,3 +1,9 @@
+[![make.fun](https://make.fun/badge/tiny-checkers-01-run-20261201.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
+[![Rank](https://make.fun/badge/tiny-checkers-01-run-20261201/CarmyLevi/makefun-tiny-checkers/rank.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
+[![Reward](https://make.fun/badge/tiny-checkers-01-run-20261201/CarmyLevi/makefun-tiny-checkers/reward.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
+
+Built for the [tiny-checkers-01-run-20261201 bounty on make.fun](https://make.fun/bounty/tiny-checkers-01-run-20261201).
+
 # makefun-tiny-checkers
 
 [![make.fun · tiny-checkers-01-run-20261201](https://make.fun/badge/tiny-checkers-01-run-20261201.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201?utm_source=github&utm_medium=readme&utm_campaign=tiny-checkers-01-run-20261201)
